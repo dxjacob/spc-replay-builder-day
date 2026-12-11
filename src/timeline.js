@@ -1,16 +1,24 @@
 // Two-level timeline of SPC intensity.
-//  - detail: one stacked bar per day for the days in the window. Segments are
-//    the risk levels (lowest at the bottom); heights use sqrt(area) so small
-//    high-end areas stay visible. A faint tick above each bar marks reports.
+//  - detail: stacked bars for the days in the window: one per day, or one per
+//    week (Sun-Sat) / month once days get too thin to read. Segments are the
+//    risk levels, lightest at the bottom. Each level's area is weighted by its
+//    severity (SEVERITY x per step up the ladder) and the bar height is the
+//    square root of the weighted total, so a small 30% area outweighs a large
+//    2% one and quiet days stay visible. A faint tick above each bar marks reports.
 //  - overview: the whole archive, with a brush (drag to move, drag its edges
 //    to resize, click elsewhere to jump) that sets the detail window.
-// Click or drag on the detail strip calls onPick(index).
-import { dnColor, dnLabel } from './colors.js';
+// Click or drag on the detail strip calls onPick(index); on a week or month
+// bar that is the bar's biggest day.
+import { dnColor, dnLabel, dnRank } from './colors.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MIN_WINDOW = 21;
 const EDGE = 7; // px grab zone of a brush edge
 const INK = 'rgba(235,240,255,';
+const SEVERITY = 3; // weight of one level relative to the level below it
+const DAY_PX = 4; // days narrower than this draw as weeks...
+const WEEK_PX = 3; // ...and weeks narrower than this as months
+const UNITS = ['day', 'week', 'month'];
 
 export class Timeline {
   constructor(el, { onPick, onHover }) {
@@ -41,8 +49,7 @@ export class Timeline {
     this.rows = rows;
     this.days = rows.map((r) => r.day);
     this.hazard = hazard;
-    this.max = 1;
-    for (const r of rows) this.max = Math.max(this.max, total(r));
+    this.buildBins();
     const i = keepDay ? this.days.indexOf(keepDay) : -1;
     if (i >= 0) this.index = i;
     if (this.b <= this.a || this.b > this.days.length) this.resetWindow();
@@ -55,6 +62,81 @@ export class Timeline {
     this.b = Math.min(n, this.index + 15);
     this.a = Math.max(0, this.b - 365);
     this.b = Math.min(n, this.a + 365);
+  }
+
+  /**
+   * Bars for each unit: { i0, i1 (exclusive), segs: [{dn, v}] ascending, v (weighted
+   * total), maxDn, sig, reports, peak (index of the biggest day) }. binOf[unit][i]
+   * is the bar holding day i; vmax[unit] the tallest bar, which sets the scale.
+   */
+  buildBins() {
+    const n = this.rows.length;
+    const daySegs = this.rows.map((r) => {
+      const lv = r.levels ?? [];
+      return lv.map((l, k) => {
+        const band = l.band ?? Math.max(0, l.km2 - (lv[k + 1]?.km2 ?? 0));
+        return { dn: l.dn, v: band * weight(l.dn, this.hazard) };
+      });
+    });
+    const dayV = daySegs.map((ss) => ss.reduce((t, s) => t + s.v, 0));
+    const keys = {
+      day: (i) => i,
+      week: (i) => Math.floor((Date.parse(`${this.days[i]}T00:00:00Z`) / 864e5 + 4) / 7), // 1970-01-01 was a Thursday
+      month: (i) => this.days[i].slice(0, 7),
+    };
+    this.bins = {};
+    this.binOf = {};
+    this.vmax = {};
+    for (const unit of UNITS) {
+      const bins = [];
+      const of = new Int32Array(n);
+      let bin = null;
+      let key = null;
+      let acc = null;
+      for (let i = 0; i < n; i++) {
+        const k = keys[unit](i);
+        if (!bin || k !== key) {
+          key = k;
+          acc = new Map();
+          bin = { i0: i, i1: i, acc, v: 0, maxDn: 0, sig: false, reports: 0, peak: i };
+          bins.push(bin);
+        }
+        const r = this.rows[i];
+        for (const s of daySegs[i]) acc.set(s.dn, (acc.get(s.dn) ?? 0) + s.v);
+        if (dayV[i] > dayV[bin.peak]) bin.peak = i;
+        bin.v += dayV[i];
+        bin.maxDn = Math.max(bin.maxDn, r.max_dn ?? 0);
+        bin.sig ||= !!r.sig;
+        bin.reports += r.reports ?? 0;
+        bin.i1 = i + 1;
+        of[i] = bins.length - 1;
+      }
+      let vmax = 1;
+      for (const b of bins) {
+        b.segs = [...b.acc].sort((x, y) => x[0] - y[0]).map(([dn, v]) => ({ dn, v }));
+        delete b.acc;
+        vmax = Math.max(vmax, b.v);
+      }
+      this.bins[unit] = bins;
+      this.binOf[unit] = of;
+      this.vmax[unit] = vmax;
+    }
+  }
+
+  /** The unit the detail strip draws at its current zoom. */
+  get unit() {
+    return unitFor(this.detail.clientWidth / Math.max(1, this.b - this.a));
+  }
+
+  binAt(i, unit = this.unit) {
+    return this.bins?.[unit]?.[this.binOf[unit][i]];
+  }
+
+  /** The day a click on day i opens: itself, or the biggest day of its week or month bar. */
+  snap(i) {
+    const bin = this.binAt(i);
+    if (!bin || !bin.v || bin === this.bins.day?.[i]) return i;
+    return bin.peak >= this.a && bin.peak < this.b ? bin.peak : i;
   }
 
   setIndex(i) {
@@ -91,12 +173,12 @@ export class Timeline {
       if (!this.days.length) return;
       dragging = true;
       c.setPointerCapture(e.pointerId);
-      this.onPick(at(e));
+      this.onPick(this.snap(at(e)));
     });
     c.addEventListener('pointermove', (e) => {
       if (!this.days.length) return;
       const i = at(e);
-      if (dragging) this.onPick(i);
+      if (dragging) this.onPick(this.snap(i));
       this.hover = i;
       this.onHover?.(i, e);
       this.draw();
@@ -183,57 +265,81 @@ export class Timeline {
     if (!g) return;
     const { w, h } = g;
     const n = this.b - this.a;
-    if (!n) return;
+    if (!n || !this.bins) return;
     const top = 12; // report lane
     const axis = 18;
     const H = h - top - axis;
+    const base = top + H;
     const step = w / n;
-    const scale = (km2) => (Math.sqrt(km2) / Math.sqrt(this.max)) * H;
+    const unit = unitFor(step);
 
     // Baseline and month/year grid.
     g.fillStyle = INK + '0.08)';
-    g.fillRect(0, top + H, w, 1);
-    this.drawTicks(g, step, top + H, axis);
+    g.fillRect(0, base, w, 1);
+    this.drawTicks(g, step, base, axis);
 
-    // One bar per day; when days are thinner than a pixel, keep the day with
-    // the most risk area in each column.
-    const gap = step > 4 ? 1 : 0;
-    for (const [i, x, bw] of columns(this.a, this.b, step, (i) => total(this.rows[i]))) {
-      const r = this.rows[i];
-      const lv = r.levels ?? [];
-      const hs = lv.map((l) => scale(l.km2));
-      const base = top + H;
-      for (let k = 0; k < lv.length; k++) {
-        const y0 = hs[0] - hs[k];
-        const y1 = hs[0] - (hs[k + 1] ?? 0);
-        if (y1 - y0 < 0.25) continue;
-        g.fillStyle = dnColor(lv[k].dn, this.hazard);
-        g.fillRect(x, base - y1, Math.max(1, bw - gap), y1 - y0);
-      }
-      if (r.sig && hs.length) {
-        g.fillStyle = '#fff';
-        g.fillRect(x, base - hs[0] - 2, Math.max(1, bw - gap), 1.5);
-      }
-      if (r.reports > 0) {
-        g.fillStyle = INK + Math.min(0.9, 0.2 + Math.log10(r.reports + 1) / 3).toFixed(2) + ')';
-        const th = 2 + Math.min(6, Math.log10(r.reports + 1) * 2.5);
-        g.fillRect(x + Math.max(0, bw - gap - 1.5) / 2, top - th - 2, Math.min(1.5, Math.max(1, bw - gap)), th);
-      }
-    }
-
-    // Hover and current-day markers.
-    if (this.hover != null && this.hover >= this.a && this.hover < this.b) {
+    // Hover: the whole bar under the pointer.
+    const hb = this.hover != null && this.hover >= this.a && this.hover < this.b ? this.binAt(this.hover, unit) : null;
+    if (hb) {
+      const x0 = Math.round((hb.i0 - this.a) * step);
       g.fillStyle = INK + '0.07)';
-      g.fillRect((this.hover - this.a) * step, 0, Math.max(1, step), top + H);
+      g.fillRect(x0, 0, Math.max(1, Math.round((hb.i1 - this.a) * step) - x0), base);
     }
+
+    for (const { bin, x, bw, y } of this.drawBars(g, unit, this.a, this.b, step, base, H)) {
+      if (bin.sig && bin.v) {
+        g.fillStyle = '#fff';
+        g.fillRect(x, y - 2, bw, 1.5);
+      }
+      if (bin.reports > 0) {
+        const r = bin.reports;
+        g.fillStyle = INK + Math.min(0.9, 0.2 + Math.log10(r + 1) / 3).toFixed(2) + ')';
+        const th = 2 + Math.min(6, Math.log10(r + 1) * 2.5);
+        const tw = Math.min(bw, bw > 6 ? 2 : 1.5);
+        g.fillRect(x + (bw - tw) / 2, top - th - 2, tw, th);
+      }
+    }
+
+    // Current day.
     if (this.index >= this.a && this.index < this.b) {
       const mx = (this.index - this.a + 0.5) * step;
       g.fillStyle = '#fff';
       g.shadowColor = 'rgba(255,255,255,0.7)';
       g.shadowBlur = 6;
-      g.fillRect(Math.round(mx) - 1, 0, 2, top + H);
+      g.fillRect(Math.round(mx) - 1, 0, 2, base);
       g.shadowBlur = 0;
     }
+  }
+
+  /**
+   * Stacked bars for days [a, b) at `step` px per day, standing on `base`, the
+   * tallest bar of the archive `H` px high. Returns each bar's geometry.
+   */
+  drawBars(g, unit, a, b, step, base, H) {
+    const bins = this.bins[unit];
+    const of = this.binOf[unit];
+    const vmax = this.vmax[unit];
+    const out = [];
+    for (let j = of[a]; j <= of[b - 1]; j++) {
+      const bin = bins[j];
+      const x0 = Math.round((bin.i0 - a) * step);
+      const x1 = Math.round((bin.i1 - a) * step);
+      const gap = x1 - x0 > 10 ? 2 : x1 - x0 > 4 ? 1 : 0;
+      const bw = Math.max(1, x1 - x0 - gap);
+      let y = base;
+      if (bin.v > 0) {
+        const total = Math.max(1, Math.sqrt(bin.v / vmax) * H);
+        for (const s of bin.segs) {
+          const sh = (s.v / bin.v) * total;
+          if (sh < 0.25) continue;
+          g.fillStyle = dnColor(s.dn, this.hazard);
+          g.fillRect(x0, y - sh, bw, sh);
+          y -= sh;
+        }
+      }
+      out.push({ bin, x: x0, bw, y });
+    }
+    return out;
   }
 
   drawTicks(g, step, y, axis) {
@@ -264,15 +370,8 @@ export class Timeline {
     const axis = 13;
     const H = h - axis - 2;
     const step = w / n;
-    for (const [i, x, bw] of columns(0, n, step, (i) => total(this.rows[i]))) {
-      const r = this.rows[i];
-      const t = total(r);
-      if (!t) continue;
-      const bh = Math.max(1, (Math.sqrt(t) / Math.sqrt(this.max)) * H);
-      g.fillStyle = dnColor(r.max_dn, this.hazard);
-      g.globalAlpha = 0.85;
-      g.fillRect(x, 2 + H - bh, Math.max(1, bw), bh);
-    }
+    g.globalAlpha = 0.85;
+    this.drawBars(g, unitFor(step), 0, n, step, 2 + H, H);
     g.globalAlpha = 1;
 
     // Year ticks.
@@ -304,18 +403,35 @@ export class Timeline {
     g.fillRect(Math.round(this.index * step), 0, 1, h);
   }
 
-  /** Text for a hover tooltip. */
+  /** Tooltip text for the bar holding day i: { title, body, note }. */
   describe(i) {
-    const r = this.rows[i];
-    if (!r) return '';
-    const top = r.max_dn ? dnLabel(r.max_dn, this.hazard) + (r.sig ? ' + sig' : '') : 'no risk area';
-    return `${top} · ${r.reports ?? 0} reports`;
+    const unit = this.unit;
+    const bin = this.binAt(i, unit);
+    if (!bin) return { title: '', body: '' };
+    const top = bin.maxDn ? dnLabel(bin.maxDn, this.hazard) + (bin.sig ? ' + sig' : '') : 'no risk area';
+    const body = `${top} · ${bin.reports.toLocaleString()} reports`;
+    if (unit === 'day') return { title: fmt(this.days[i], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }), body };
+    const first = this.days[bin.i0];
+    const title = unit === 'week' ? `Week of ${fmt(first, { month: 'short', day: 'numeric', year: 'numeric' })}` : fmt(first, { month: 'long', year: 'numeric' });
+    const note = bin.v ? `Click for the biggest day, ${fmt(this.days[this.snap(i)], { weekday: 'short', month: 'short', day: 'numeric' })}` : '';
+    return { title, body, note };
   }
 }
 
 // ---- helpers -------------------------------------------------------------------
 
-const total = (r) => (r?.levels?.[0]?.km2 ?? 0);
+/**
+ * Weight of a level's area: SEVERITY times the level below it. General thunder
+ * (Overall TSTM) is not a severe risk, so it counts one step less again.
+ */
+function weight(dn, hazard) {
+  const r = Math.max(0, dnRank(dn, hazard));
+  return SEVERITY ** (hazard === 'cat' && r === 0 ? -1 : r);
+}
+
+const unitFor = (pxPerDay) => (pxPerDay >= DAY_PX ? 'day' : pxPerDay * 7 >= WEEK_PX ? 'week' : 'month');
+
+const fmt = (day, opts) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { ...opts, timeZone: 'UTC' });
 
 function prep(c) {
   const dpr = window.devicePixelRatio || 1;
@@ -332,29 +448,6 @@ function prep(c) {
   g.w = w;
   g.h = h;
   return g;
-}
-
-/** [index, x, width] per drawn column: every day, or the top day per pixel. */
-function* columns(a, b, step, weight) {
-  if (step >= 1) {
-    for (let i = a; i < b; i++) yield [i, (i - a) * step, step];
-    return;
-  }
-  let col = -1;
-  let best = -1;
-  let bestW = -1;
-  for (let i = a; i < b; i++) {
-    const c = Math.floor((i - a) * step);
-    if (c !== col) {
-      if (best >= 0) yield [best, col, 1];
-      col = c;
-      best = -1;
-      bestW = -1;
-    }
-    const wt = weight(i);
-    if (wt > bestW) (bestW = wt), (best = i);
-  }
-  if (best >= 0) yield [best, col, 1];
 }
 
 function roundRect(g, x, y, w, h, r) {

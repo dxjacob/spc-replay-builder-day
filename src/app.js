@@ -332,7 +332,8 @@ const tl = new Timeline($('timeline'), {
   },
   onHover: (i, e) => {
     if (i == null) return (tlTip.hidden = true);
-    tlTip.innerHTML = `<b>${fmtDate(tl.days[i])}, ${tl.days[i].slice(0, 4)}</b><br><span class="muted">${tl.describe(i)}</span>`;
+    const { title, body, note } = tl.describe(i);
+    tlTip.innerHTML = `<b>${title}</b><br><span class="muted">${body}${note ? `<br>${note}` : ''}</span>`;
     const box = $('timeline').getBoundingClientRect();
     tlTip.style.left = `${Math.min(Math.max(e.clientX - box.left, 80), box.width - 80)}px`;
     tlTip.hidden = false;

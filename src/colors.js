@@ -39,6 +39,13 @@ export function dnColor(dn, hazard) {
   return idx < 0 ? NONE_COLOR : RAMP[idx + OFFSET[hazard]];
 }
 
+/** Step of `dn` on its hazard's ladder: 0 for the lightest zone, -1 below it. */
+export function dnRank(dn, hazard) {
+  let idx = -1;
+  LEVELS[hazard].forEach((l, i) => dn >= l && (idx = i));
+  return idx;
+}
+
 /** Short label for a level: "15%" or "ENH". */
 export function dnLabel(dn, hazard) {
   return hazard === 'cat' ? CAT[dn]?.label ?? String(dn) : `${dn}%`;
