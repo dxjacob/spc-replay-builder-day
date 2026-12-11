@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="description" content="Replay of the 2024 SPC Day 1 convective outlooks with that day's storm reports">
+    <title>SPC Outlook Replay</title>
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+    <link rel="stylesheet" href="src/style.css">
+  </head>
+  <body>
+    <div id="map" class="map" aria-label="Map of the day's outlook and storm reports"></div>
+
+    <header class="card head">
+      <h1>SPC Outlook Replay</h1>
+      <p class="date" id="date">&nbsp;</p>
+      <div class="seg" role="group" aria-label="Hazard" id="hazard">
+        <button type="button" data-h="torn">Tornado</button>
+        <button type="button" data-h="wind">Wind</button>
+        <button type="button" data-h="hail">Hail</button>
+      </div>
+      <div class="stats" id="stats">
+        <div class="chip"><b id="s-reports">–</b><span>reports</span></div>
+        <div class="chip"><b id="s-max">–</b><span>max prob</span></div>
+        <div class="chip"><b id="s-inside">–</b><span>in 5%+ area</span></div>
+      </div>
+    </header>
+
+    <aside class="card legend" id="legend" aria-label="Legend"></aside>
+
+    <p class="card notice" id="notice" hidden></p>
+
+    <footer class="card band">
+      <button class="play" id="play" type="button" aria-label="Play">
+        <svg class="i-play" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5z" fill="currentColor"/></svg>
+        <svg class="i-pause" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z" fill="currentColor"/></svg>
+      </button>
+      <div class="timeline" id="timeline"></div>
+      <div class="tip" id="tl-tip" hidden></div>
+    </footer>
+
+    <div class="tip map-tip" id="map-tip" hidden></div>
+
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+    <script type="module" src="src/app.js"></script>
+  </body>
+</html>
