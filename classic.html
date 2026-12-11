@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="description" content="Replay every NOAA Storm Prediction Center severe weather outlook since 2020, day by day, with the tornado, hail and wind reports that followed.">
+    <meta property="og:title" content="SPC Outlook Replay: Severe Weather Forecasts vs. Reports">
+    <meta property="og:description" content="Replay every NOAA Storm Prediction Center severe weather outlook since 2020, day by day, with the tornado, hail and wind reports that followed.">
+    <meta name="theme-color" content="#07090f">
+    <title>SPC Outlook Replay: Severe Weather Forecasts vs. Reports</title>
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+    <link rel="stylesheet" href="src/style.css">
+  </head>
+  <body data-hazard="torn">
+    <div id="map" class="map" aria-label="Map of the day's outlook and storm reports"></div>
+    <div class="scrim" aria-hidden="true"></div>
+
+    <header class="head">
+      <p class="kicker">SPC Day 1 Outlook <span>13Z</span></p>
+      <h1><span id="date">&nbsp;</span> <span class="year" id="year"></span></h1>
+      <nav class="pills" role="group" aria-label="Hazard" id="hazard">
+        <button type="button" data-h="torn"><i></i>Tornado</button>
+        <button type="button" data-h="wind"><i></i>Wind</button>
+        <button type="button" data-h="hail"><i></i>Hail</button>
+        <button type="button" data-h="cat" class="quiet"><i></i>Overall</button>
+      </nav>
+    </header>
+
+    <aside class="side panel">
+      <dl class="stats">
+        <div><dt>Highest risk</dt><dd id="s-max">–</dd></div>
+        <div><dt>Reports</dt><dd id="s-reports">–</dd></div>
+        <div><dt id="s-inside-label">inside 5%+</dt><dd id="s-inside">–</dd></div>
+      </dl>
+      <div class="legend" id="legend"></div>
+    </aside>
+
+    <p class="notice panel" id="notice" hidden></p>
+
+    <footer class="dock panel">
+      <button class="play" id="play" type="button" aria-label="Play">
+        <svg class="i-play" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4.5 2.5v11l9-5.5z" fill="currentColor"/></svg>
+        <svg class="i-pause" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z" fill="currentColor"/></svg>
+      </button>
+      <div class="timeline" id="timeline">
+        <div class="tip" id="tl-tip" hidden></div>
+      </div>
+    </footer>
+
+    <div class="tip map-tip" id="map-tip" hidden></div>
+
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+    <script type="module" src="src/app.js"></script>
+  </body>
+</html>

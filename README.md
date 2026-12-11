@@ -19,7 +19,7 @@ Built for Supabase Builder Day, Austin, Dec 2026.
   - `reports_day(p_day, p_kind)`: the day's reports as GeoJSON
   - `timeline(p_hazard, p_from, p_to)`: per-day risk-level areas for the stacked bars
   - `data_range()`: the loaded date range
-- The front end is plain static files (MapLibre GL + supabase-js from a CDN, no build step).
+- The front end is plain static files (d3-geo + supabase-js from a CDN, no build step): the lower 48 drawn on a canvas, tilted back with CSS perspective, over a hillshade made from public elevation tiles. The previous MapLibre page is at `classic.html`.
 
 ## Run locally
 
