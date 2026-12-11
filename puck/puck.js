@@ -479,7 +479,7 @@ function setPlaying(on) {
     if (i < 0) return setPlaying(false);
     loaded.add(`${state.day}/${state.hazard}`);
     const resume = state.t != null && Math.floor(state.t) === i && state.frac < 1;
-    if (!resume) state.t = i + (pace() === 'intra' ? 0 : 0.5);
+    if (!resume) state.t = i < tl.a || i >= tl.b ? tl.a : i + (pace() === 'intra' ? 0 : 0.5); // off-screen: start the loop at the window's start
     last = performance.now();
     raf = requestAnimationFrame(frame);
   } else {
@@ -493,7 +493,7 @@ function frame(now) {
   const p = pace();
   let t = state.t + dt * (p === 'intra' ? 1 / SEC_PER_DAY : p === 'mid' ? MID_DAYS_PER_SEC : Math.max(MID_DAYS_PER_SEC, FAST_PX_PER_SEC / tl.pxPerDay()));
   // Loop inside the window on screen: past its end, start again at its start.
-  if (t >= tl.b || t >= tl.days.length) t = tl.a;
+  if (t >= tl.b || t < tl.a || t >= tl.days.length) t = tl.a;
   let i = Math.floor(t);
   if (tl.days[i] !== state.day && p !== 'intra') {
     // Too fast to load every day: the map follows the playhead one load at a time.
