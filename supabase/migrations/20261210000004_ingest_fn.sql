@@ -2,7 +2,7 @@
 -- Queue fetches with net.http_get into ingest.requests (see supabase/ingest/), then call
 --   select ingest.process_pending();
 
-create or replace function ingest.process_pending(p_from date default '2020-01-01')
+create or replace function ingest.process_pending(p_from date default '2020-01-01', p_outlooks boolean default true, p_reports boolean default true)
 returns jsonb
 language plpgsql
 set search_path = public, extensions
@@ -12,6 +12,7 @@ declare
   n_reports int := 0;
 begin
   -- Outlook polygons. Placeholder features (blank LABEL) and empty geometries are skipped.
+  if p_outlooks then
   with ready as (
     select q.source, q.hazard, q.url, q.day, r.content
     from ingest.requests q
@@ -48,21 +49,23 @@ begin
   from net._http_response r
   where r.id = q.request_id and q.source = 'outlook' and q.processed_at is null
     and r.status_code in (200, 404) and (q.day >= p_from or r.status_code = 404);
+  end if;
 
-  -- Storm reports from SPC's yearly CSVs. Columns are looked up by header name.
+  -- Storm reports from SPC's yearly CSVs. Columns are looked up by each file's own header.
+  if p_reports then
   with src as (
-    select q.hazard as kind, r.content
+    select q.url, q.hazard as kind, r.content
     from ingest.requests q join net._http_response r on r.id = q.request_id
     where q.source = 'reports' and q.processed_at is null and r.status_code = 200
   ),
   lines as (
-    select s.kind, t.line, t.n
+    select s.url, s.kind, t.line, t.n
     from src s, regexp_split_to_table(s.content, E'\r?\n') with ordinality t(line, n)
   ),
-  hdr as (select kind, string_to_array(line, ',') h from lines where n = 1),
+  hdr as (select url, string_to_array(line, ',') h from lines where n = 1),
   rows as (
     select l.kind, h.h, string_to_array(l.line, ',') v
-    from lines l join hdr h using (kind)
+    from lines l join hdr h using (url)
     where l.n > 1 and l.line <> ''
   ),
   f as (
@@ -99,6 +102,7 @@ begin
   update ingest.requests q set processed_at = now()
   from net._http_response r
   where r.id = q.request_id and q.source = 'reports' and q.processed_at is null and r.status_code in (200, 404);
+  end if;
 
   perform ingest.compute_areas();
 
