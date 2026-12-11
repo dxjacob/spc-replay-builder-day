@@ -6,7 +6,11 @@ import { outlookDay, reportsDay, timeline as loadTimeline, live } from '../src/a
 import { LEVELS, HAZARDS, dnLabel } from '../src/colors.js';
 import { Timeline } from './timeline.js';
 
-const DEFAULT_DAY = '2024-12-28';
+// With no #day/hazard in the link, open on spring 2025 (Overall), zoomed in
+// far enough to play hour by hour, and start playing.
+const DEFAULT_DAY = '2025-03-12';
+const DEFAULT_HAZARD = 'cat';
+const DEFAULT_WINDOW = ['2025-03-04', '2025-04-15'];
 // Playback speed by how zoomed in the detail strip is (px per day there).
 const INTRA_PX = 26; // from here up, playback runs through each day, 12Z to 12Z
 const SEC_PER_DAY = 1; // ...at this pace
@@ -21,8 +25,10 @@ const MAX_ZOOM = 3;
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
 const mq = matchMedia('(prefers-color-scheme: dark)');
-const state = { day: DEFAULT_DAY, hazard: 'torn', playing: false, theme: 'auto', t: null, frac: 1 };
+const state = { day: DEFAULT_DAY, hazard: DEFAULT_HAZARD, playing: false, theme: 'auto', t: null, frac: 1 };
 try { state.theme = localStorage.getItem('spc-theme') || 'auto'; } catch {}
+const fromLink = /^#\d{4}-\d{2}-\d{2}/.test(location.hash);
+let opening = !fromLink;
 readHash();
 const isDark = () => root.dataset.mode === 'dark';
 
@@ -438,7 +444,13 @@ async function setHazard(h) {
     if (state.hazard !== h) return;
     tl.setData(rows, h);
     const i = tl.days.indexOf(state.day);
-    if (i >= 0) tl.setIndex(i);
+    if (opening) {
+      opening = false;
+      const [a, b] = DEFAULT_WINDOW.map((d) => tl.days.indexOf(d));
+      if (a >= 0 && b > a) tl.setWindow(a, b + 1);
+      if (i >= 0) tl.setIndex(i);
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setPlaying(true);
+    } else if (i >= 0) tl.setIndex(i);
   } catch (err) {
     console.error(err);
   }
