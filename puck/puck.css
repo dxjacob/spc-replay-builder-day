@@ -17,6 +17,10 @@
   --rule: rgba(60, 60, 67, 0.14);
   --map-shadow: drop-shadow(0 18px 24px rgba(40, 38, 34, 0.16));
   --gutter: clamp(16px, 3vw, 28px);
+  /* Side margins that also clear a phone's notch when it is held sideways. */
+  --gl: max(var(--gutter), env(safe-area-inset-left));
+  --gr: max(var(--gutter), env(safe-area-inset-right));
+  --top: max(var(--gutter), env(safe-area-inset-top));
   color-scheme: light;
 }
 :root[data-mode="dark"] {
@@ -75,32 +79,35 @@ button:focus-visible { outline: 2px solid #5856d6; outline-offset: 2px; }
   text-shadow: 0 0 2px var(--halo), 0 0 6px var(--halo);
   will-change: transform;
 }
-.label::before {
+.label::before, .label.left::after {
   content: ""; display: inline-block; width: 5px; height: 5px; margin-right: 5px; border-radius: 50%;
   background: var(--label); box-shadow: 0 0 0 1.5px var(--halo); vertical-align: 2px;
 }
+/* A name that would hit another or run off the edge sits left of its dot. */
+.label.left::before { display: none; }
+.label.left::after { margin: 0 0 0 5px; }
 
 /* Title, top left. */
-.title { position: absolute; top: max(var(--gutter), env(safe-area-inset-top)); left: max(var(--gutter), env(safe-area-inset-left)); pointer-events: none; z-index: 2; }
+.title { position: absolute; top: var(--top); left: var(--gl); pointer-events: none; z-index: 2; }
 .title h1 { margin: 0; font-size: clamp(24px, 3vw, 34px); line-height: 1.05; letter-spacing: -0.02em; font-weight: 700; text-shadow: 0 0 14px var(--page), 0 0 4px var(--page); }
 .title .year { color: var(--secondary); font-weight: 500; }
 .title .sub { margin: 7px 0 0; font-size: 14px; font-weight: 600; color: var(--secondary); text-shadow: 0 0 8px var(--page); }
 .title .sub b { color: var(--text); }
 
-.topright { position: absolute; top: max(var(--gutter), env(safe-area-inset-top)); right: max(var(--gutter), env(safe-area-inset-right)); display: flex; gap: 8px; align-items: center; z-index: 2; }
+.topright { position: absolute; top: var(--top); right: var(--gr); display: flex; gap: 8px; align-items: center; z-index: 2; }
 .seg { display: inline-flex; padding: 3px; border-radius: 999px; }
 .seg button { min-height: 30px; padding: 0 13px; border: 0; border-radius: 999px; background: none; color: var(--secondary); font-size: 13px; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .seg button[aria-pressed="true"] { background: var(--seg-on); box-shadow: var(--seg-on-shadow); color: var(--text); }
 .round { width: 36px; height: 36px; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; }
 
 /* Legend, bottom left of the map. */
-.legend { position: absolute; left: var(--gutter); bottom: 14px; z-index: 2; display: flex; align-items: center; gap: 2px; padding: 5px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.legend { position: absolute; left: var(--gl); bottom: 14px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: calc(100% - var(--gl) - var(--gr) - 48px); padding: 5px 8px; border-radius: 16px; font-size: 12px; font-weight: 700; }
 .legend span { display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px; color: var(--secondary); opacity: 0.45; }
 .legend span.on { color: var(--text); opacity: 1; }
 .legend i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2); }
 .legend i.hatch { background: repeating-linear-gradient(135deg, var(--text) 0 1.5px, transparent 1.5px 4px); box-shadow: inset 0 0 0 1px var(--text); opacity: 0.8; }
 
-.mapctl { position: absolute; right: var(--gutter); bottom: 14px; z-index: 2; display: flex; flex-direction: column; border-radius: 14px; overflow: hidden; }
+.mapctl { position: absolute; right: var(--gr); bottom: 14px; z-index: 2; display: flex; flex-direction: column; border-radius: 14px; overflow: hidden; }
 .mapctl button { width: 36px; height: 34px; border: 0; background: none; font-size: 18px; font-weight: 600; cursor: pointer; }
 .mapctl button + button { border-top: 0.5px solid var(--rule); }
 
@@ -116,7 +123,7 @@ button:focus-visible { outline: 2px solid #5856d6; outline-offset: 2px; }
 .notice { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); z-index: 3; margin: 0; padding: 9px 14px; border-radius: 12px; font-size: 13px; font-weight: 600; }
 
 /* The band: overview strip on top, the zoomed-in strip below. */
-.band { flex: none; padding: 6px var(--gutter) max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--rule); }
+.band { flex: none; padding: 6px var(--gr) max(12px, env(safe-area-inset-bottom)) var(--gl); }
 .band-head { display: flex; align-items: center; gap: 10px; height: 36px; font-size: 13px; }
 .band-head b { font-weight: 700; }
 .band-head span { color: var(--secondary); font-weight: 600; margin-left: auto; }
@@ -128,13 +135,6 @@ button:focus-visible { outline: 2px solid #5856d6; outline-offset: 2px; }
 .tl-detail { display: block; width: 100%; height: 118px; cursor: crosshair; touch-action: none; }
 #tl-tip { bottom: 100%; margin-bottom: 6px; transform: translateX(-50%); }
 
-@media (max-width: 640px) {
-  .topright { top: auto; bottom: 56px; right: var(--gutter); }
-  .title { right: var(--gutter); }
-  .band-head span { display: none; }
-  .legend { display: none; }
-  .tl-detail { height: 96px; }
-}
 
 /* Legend groups: the forecast swatches, then the report dots. */
 .legend strong { padding: 0 4px 0 6px; font-size: 12px; font-weight: 700; color: var(--secondary); }
@@ -153,9 +153,66 @@ button:focus-visible { outline: 2px solid #5856d6; outline-offset: 2px; }
 .kicker .dot { width: 9px; height: 9px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 0 1.5px var(--dot-ring); }
 
 /* The clock while a day plays hour by hour. */
-.clock { position: absolute; left: var(--gutter); bottom: 58px; z-index: 2; pointer-events: none; }
+.clock { position: absolute; left: var(--gl); bottom: 58px; z-index: 2; pointer-events: none; }
 .clock strong { display: block; font-size: clamp(30px, 4vw, 48px); line-height: 1; letter-spacing: -0.03em; font-weight: 700; text-shadow: 0 0 14px var(--page), 0 0 4px var(--page); }
 .clock span { display: block; margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--secondary); text-shadow: 0 0 8px var(--page); }
 .band-head .pace { margin-left: 0; color: var(--secondary); font-weight: 600; }
 .plane canvas { position: absolute; inset: 0; }
 #reports { filter: none; }
+
+/* ---- Phones ---------------------------------------------------------------------------
+   Upright: the theme switch goes top right beside the kicker; the hazard switch,
+   a compact legend (only the levels and report kinds on the map) and the clock
+   stack up at the bottom left, clear of the zoom buttons. */
+@media (max-width: 640px) {
+  .topright { display: contents; }
+  #hazard { position: absolute; left: var(--gl); bottom: 14px; z-index: 2; }
+  #theme { position: absolute; top: var(--top); right: var(--gr); z-index: 2; }
+  .title { right: var(--gr); }
+  .seg button { padding: 0 11px; }
+  .mapctl { flex-direction: row; border-radius: 999px; }
+  .mapctl button { height: 36px; }
+  .mapctl button + button { border-top: 0; border-left: 0.5px solid var(--rule); }
+  .legend { bottom: 58px; max-width: calc(100% - var(--gl) - var(--gr)); padding: 4px 6px; }
+  .legend strong, .legend .sep, .legend span:not(.on) { display: none; }
+  .legend:not(:has(span.on)) { display: none; }
+  .clock, .notice { bottom: calc(66px + var(--legend-h, 0px)); }
+  .notice { left: var(--gl); right: var(--gr); transform: none; text-align: center; }
+  #map-tip { white-space: normal; max-width: calc(100% - 16px); }
+  .label { font-size: 11.5px; }
+  .band-head span { display: none; }
+  .tl-detail { height: 96px; }
+}
+
+/* The narrowest phones: the hazard switch and zoom buttons still share a row. */
+@media (max-width: 359px) {
+  .seg button { padding: 0 8px; }
+  .mapctl button { width: 32px; }
+}
+
+/* On its side: too short for the stack above the map, so the title, legend and
+   hazard switch make a column on the left and the map moves to the right of it
+   (puck.js reads the column's width). The timeline gets shorter. */
+@media (max-height: 500px) and (orientation: landscape) {
+  :root { --gutter: 14px; }
+  .title { right: auto; width: 270px; }
+  .kicker { display: none; }
+  .title h1 { font-size: 22px; }
+  .title .sub { margin-top: 4px; font-size: 13px; }
+  .topright { display: contents; }
+  #hazard { position: absolute; left: var(--gl); bottom: 10px; z-index: 2; }
+  #theme { position: absolute; top: var(--top); right: var(--gr); z-index: 2; }
+  .seg button { padding: 0 11px; }
+  .legend { bottom: 54px; max-width: 270px; padding: 4px 6px; }
+  .legend strong, .legend .sep, .legend span:not(.on) { display: none; }
+  .legend:not(:has(span.on)) { display: none; }
+  .mapctl { bottom: 10px; }
+  .clock { left: auto; right: calc(var(--gr) + 48px); bottom: 10px; text-align: right; }
+  .label { font-size: 11.5px; }
+  .band { padding-top: 2px; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .band-head { height: 30px; }
+  .play { width: 26px; height: 26px; }
+  .timeline { gap: 6px; }
+  .tl-overview { height: 20px; }
+  .tl-detail { height: 62px; }
+}

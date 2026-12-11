@@ -115,20 +115,28 @@ function hatch(g, m) {
 // ---- view: tilt, zoom, pan ---------------------------------------------------------
 
 const stage = $('stage'), plane = $('plane'), cv = $('map'), rcv = $('reports'), labelsEl = $('labels');
-const view = { W: 0, H: 0, fit: 1, zoom: 1, px: 0, py: 0, oy: 0 };
+const view = { W: 0, H: 0, fit: 1, zoom: 1, px: 0, py: 0, ox: 0, oy: 0 };
 const T = (TILT * Math.PI) / 180;
+// A phone on its side: the title and controls make a column on the left (see
+// puck.css) and the map is fitted to the space right of it.
+const sideways = matchMedia('(max-height: 500px) and (orientation: landscape)');
 
 function layout() {
   view.W = stage.clientWidth; view.H = stage.clientHeight;
   if (!view.W) return;
-  view.fit = Math.min((view.W * 0.94) / SW, (view.H * 0.8) / (SH * Math.cos(T)));
+  const side = sideways.matches ? document.querySelector('.title').getBoundingClientRect().right - stage.getBoundingClientRect().left + 8 : 0;
+  const w = view.W - side;
+  view.ox = side / 2;
+  // On a narrow screen the map takes nearly the full width; elsewhere it keeps a margin.
+  view.fit = Math.min((w * (w < 640 ? 0.98 : 0.94)) / SW, (view.H * 0.8) / (SH * Math.cos(T)));
   view.oy = view.H * 0.05;
+  measureLabels();
   apply();
   resizeCanvas();
 }
 function apply() {
   clampPan();
-  plane.style.transform = `translate(${view.px}px,${view.py + view.oy}px) scale(${view.fit * view.zoom}) rotateX(${TILT}deg)`;
+  plane.style.transform = `translate(${view.px + view.ox}px,${view.py + view.oy}px) scale(${view.fit * view.zoom}) rotateX(${TILT}deg)`;
   stage.classList.toggle('zoomed', view.zoom > 1.01);
   placeLabels();
 }
@@ -140,7 +148,7 @@ function clampPan() {
 /** Plane coordinates (0..SW, 0..SH) to stage pixels, through the tilt and perspective. */
 function toScreen(x, y) {
   const s = view.fit * view.zoom, u = x - SW / 2, v = y - SH / 2;
-  const X = view.W / 2 + view.px + s * u;
+  const X = view.W / 2 + view.px + view.ox + s * u;
   const Y = view.H / 2 + view.py + view.oy + s * v * Math.cos(T);
   const f = PERSPECTIVE / (PERSPECTIVE - s * v * Math.sin(T));
   return [view.W / 2 + (X - view.W / 2) * f, view.H / 2 + (Y - view.H / 2) * f];
@@ -149,7 +157,7 @@ function zoomBy(f, cx = 0, cy = 0) {
   const z0 = view.zoom;
   view.zoom = Math.max(1, Math.min(MAX_ZOOM, z0 * f));
   const r = view.zoom / z0;
-  view.px = cx - (cx - view.px) * r;
+  view.px = cx - (cx - view.px - view.ox) * r - view.ox;
   view.py = cy - (cy - view.py - view.oy) * r - view.oy;
   apply();
   clearTimeout(zoomTimer);
@@ -165,27 +173,52 @@ function resizeCanvas() {
   if (cv.width !== w || cv.height !== h) { cv.width = rcv.width = w; cv.height = rcv.height = h; paint(); }
 }
 
+// Mouse: hover a report for its details, wheel or the buttons to zoom, drag to
+// pan once zoomed in. Touch: tap a report, pinch to zoom, one finger to pan.
 {
-  let drag = null;
+  const down = new Map(); // pointers pressed on the map
+  let drag = null, pinch = null, tap = null;
+  const fromCentre = (x, y) => { const r = stage.getBoundingClientRect(); return [x - r.left - r.width / 2, y - r.top - r.height / 2]; };
+  const two = () => {
+    const [a, b] = [...down.values()];
+    return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
+  const startDrag = (x, y) => { drag = view.zoom > 1.01 ? { x, y } : null; stage.classList.toggle('drag', !!drag); };
   stage.addEventListener('pointerdown', (e) => {
-    if (view.zoom <= 1.01) return;
-    drag = { x: e.clientX, y: e.clientY };
+    down.set(e.pointerId, { x: e.clientX, y: e.clientY });
     stage.setPointerCapture(e.pointerId);
-    stage.classList.add('drag');
+    tap = down.size === 1 && e.pointerType !== 'mouse' ? { x: e.clientX, y: e.clientY, t: e.timeStamp } : null;
+    if (down.size === 2) { pinch = two(); drag = null; tap = null; tip.hidden = true; }
+    else if (down.size === 1) startDrag(e.clientX, e.clientY);
   });
   stage.addEventListener('pointermove', (e) => {
-    if (drag) {
+    const p = down.get(e.pointerId);
+    if (!p) return hoverReport(e); // a mouse or pen hovering
+    p.x = e.clientX; p.y = e.clientY;
+    if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 10) tap = null;
+    if (pinch && down.size >= 2) {
+      const n = two();
+      view.px += n.x - pinch.x; view.py += n.y - pinch.y;
+      zoomBy(n.d / pinch.d, ...fromCentre(n.x, n.y));
+      pinch = n;
+    } else if (drag) {
       view.px += e.clientX - drag.x; view.py += e.clientY - drag.y;
       drag.x = e.clientX; drag.y = e.clientY;
       apply(); tip.hidden = true;
-      return;
-    }
-    hoverReport(e);
+    } else if (e.pointerType === 'mouse') hoverReport(e);
   });
-  const up = () => { drag = null; stage.classList.remove('drag'); };
+  const up = (e) => {
+    if (!down.delete(e.pointerId)) return;
+    if (e.type === 'pointerup' && tap && e.timeStamp - tap.t < 500) hoverReport(e, true); // a tap: that report's details, or none
+    tap = null;
+    if (down.size < 2) pinch = null;
+    if (down.size === 1) { const [p] = down.values(); startDrag(p.x, p.y); } // the finger still down keeps panning
+    else if (!down.size) { drag = null; stage.classList.remove('drag'); }
+  };
   stage.addEventListener('pointerup', up);
   stage.addEventListener('pointercancel', up);
-  stage.addEventListener('pointerleave', () => (tip.hidden = true));
+  stage.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && (tip.hidden = true)); // a lifted finger "leaves" too
+  stage.addEventListener('gesturestart', (e) => e.preventDefault()); // Safari: a pinch on the map is not a page zoom
   stage.addEventListener('wheel', (e) => {
     e.preventDefault();
     const r = stage.getBoundingClientRect();
@@ -311,13 +344,28 @@ const CITIES = [['Dallas', -96.8, 32.78], ['Houston', -95.37, 29.76], ['New Orle
 const SMALL = new Set(['Birmingham', 'Little Rock', 'St. Louis', 'San Antonio', 'Charlotte', 'Jackson', 'Omaha']);
 labelsEl.innerHTML = CITIES.map(([n]) => `<span class="label">${n}</span>`).join('');
 const cityPts = CITIES.map(([, lon, lat]) => proj([lon, lat]));
+let labelW = [];
+/** Label widths, measured on each layout (phones use a smaller size). */
+function measureLabels() {
+  labelW = [...labelsEl.children].map((el) => { el.style.display = ''; return el.offsetWidth; });
+}
+/** In list order, each name goes right of its dot, else left of it, else is left
+    out: never over another name or off the edge, which on a phone hides a few. */
 function placeLabels() {
-  const els = labelsEl.children;
+  const els = labelsEl.children, placed = [];
+  const free = (b) => b[0] >= 2 && b[2] <= view.W - 2 && b[1] >= 0 && b[3] <= view.H
+    && !placed.some((p) => b[0] < p[2] + 4 && p[0] < b[2] + 4 && b[1] < p[3] && p[1] < b[3]);
   cityPts.forEach(([x, y], i) => {
+    const el = els[i], w = labelW[i];
     const [sx, sy] = toScreen(x, y);
-    const show = !SMALL.has(CITIES[i][0]) || view.zoom > 1.6;
-    els[i].style.display = show ? '' : 'none';
-    els[i].style.transform = `translate(${(sx - 4.5).toFixed(1)}px,${(sy - 9).toFixed(1)}px)`;
+    const right = [sx - 2.5, sy - 8, sx - 2.5 + w, sy + 6];
+    const left = [sx + 2.5 - w, sy - 8, sx + 2.5, sy + 6];
+    const box = !SMALL.has(CITIES[i][0]) || view.zoom > 1.6 ? [right, left].find(free) : null;
+    el.style.display = box ? '' : 'none';
+    if (!box) return;
+    placed.push(box);
+    el.classList.toggle('left', box === left);
+    el.style.transform = `translate(${box[0].toFixed(1)}px,${(sy - 9).toFixed(1)}px)`;
   });
 }
 
@@ -329,9 +377,9 @@ const fmtMag = (kind, mag) => {
   return kind === 'hail' ? `${Number(mag).toFixed(2)}″ hail` : `${mag} kt wind`;
 };
 const fmtLocal = (ts) => new Date(ts).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
-function hoverReport(e) {
+function hoverReport(e, tapped = false) {
   const r = stage.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-  let best = null, bd = 100;
+  let best = null, bd = tapped ? 24 ** 2 : 100; // a fingertip gets a wider reach
   for (const s of screenReports) {
     const [sx, sy] = toScreen(s.pt[0], s.pt[1]);
     const d = (sx - mx) ** 2 + (sy - my) ** 2;
@@ -344,9 +392,13 @@ function hoverReport(e) {
   const where = lvl ? `in ${hz === 'cat' ? CAT_NAME[lvl] ?? lvl : `${lvl}%`} area` : 'outside risk';
   const hurt = [+p.inj ? `${p.inj} injured` : '', +p.fat ? `${p.fat} killed` : ''].filter(Boolean).join(', ');
   tip.innerHTML = `<b>${fmtMag(p.kind, mag)}</b> · ${p.st ?? ''}<br><span class="muted">${p.ts ? fmtLocal(p.ts) : ''} · ${where}${hurt ? ` · ${hurt}` : ''}</span>`;
-  tip.style.left = `${Math.min(mx + 14, r.width - 260)}px`;
-  tip.style.top = `${my + 14}px`;
   tip.hidden = false;
+  // Beside a pointer, above a finger (so the finger doesn't cover it); always on screen.
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  const x = tapped ? mx - w / 2 : mx + 14;
+  const y = tapped ? (my - h - 22 >= 8 ? my - h - 22 : my + 26) : my + 14;
+  tip.style.left = `${Math.max(8, Math.min(x, r.width - w - 8))}px`;
+  tip.style.top = `${Math.max(8, Math.min(y, r.height - h - 8))}px`;
 }
 
 // ---- panels ---------------------------------------------------------------------------
@@ -375,6 +427,8 @@ function renderPanels() {
     + kinds.map((k) => `<span class="${has.has(k) ? 'on' : ''}"><b class="dot" style="--c:${REP[m][k]}"></b>${KIND[k]}</span>`).join('');
 }
 const KIND = { torn: 'Tornado', wind: 'Wind', hail: 'Hail' };
+// On a phone the clock sits above the legend, whose height varies with the day.
+new ResizeObserver(() => root.style.setProperty('--legend-h', `${$('legend').offsetHeight}px`)).observe($('legend'));
 
 
 function renderRange() {
@@ -577,8 +631,9 @@ const tl = new Timeline($('timeline'), {
     const { title, body, note } = tl.describe(i);
     tlTip.innerHTML = `<b>${title}</b><br><span class="muted">${body}${note ? `<br>${note}` : ''}</span>`;
     const box = $('timeline').getBoundingClientRect();
-    tlTip.style.left = `${Math.min(Math.max(e.clientX - box.left, 100), box.width - 100)}px`;
     tlTip.hidden = false;
+    const half = Math.min(tlTip.offsetWidth / 2 + 4, box.width / 2); // centred on the pointer, kept on screen
+    tlTip.style.left = `${Math.min(Math.max(e.clientX - box.left, half), box.width - half)}px`;
   },
 });
 tl.onDraw = renderRange;

@@ -246,18 +246,21 @@ export class Timeline {
     const xOf = (e) => e.clientX - c.getBoundingClientRect().left;
     const ix = (x) => (x / c.clientWidth) * this.days.length;
     const px = (i) => (i / this.days.length) * c.clientWidth;
-    const mode = (x) => {
+    // Edges grab within `edge` px outside the brush; inside, a narrow brush
+    // keeps its middle third for moving. Fingers get a wider edge.
+    const mode = (x, edge = EDGE) => {
       const xa = px(this.a);
       const xb = px(this.b);
-      if (Math.abs(x - xa) <= EDGE) return 'a';
-      if (Math.abs(x - xb) <= EDGE) return 'b';
+      const inner = Math.min(edge, (xb - xa) / 3);
+      if (x >= xa - edge && x <= xa + inner) return 'a';
+      if (x >= xb - inner && x <= xb + edge) return 'b';
       if (x > xa && x < xb) return 'move';
       return null;
     };
     c.addEventListener('pointerdown', (e) => {
       if (!this.days.length) return;
       const x = xOf(e);
-      let m = mode(x);
+      let m = mode(x, e.pointerType === 'touch' ? 16 : EDGE);
       if (!m) {
         const w = this.b - this.a;
         this.setWindow(ix(x) - w / 2, ix(x) + w / 2);
