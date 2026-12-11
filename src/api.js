@@ -1,8 +1,11 @@
 // Data layer: Supabase RPCs, with a local sample-data fallback when no
-// project is configured. Every result is cached by (rpc, args).
+// project is configured. Results are cached by (rpc, args); empty results are
+// not cached, since the database may still be filling.
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { LEVELS } from './colors.js';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
+const RANGE = { from: '2020-01-01', to: '2026-12-10' };
 const cache = new Map();
 let clientPromise = null;
 
@@ -22,13 +25,16 @@ async function rpc(name, args) {
   return data;
 }
 
+const isEmpty = (v) => !v || (Array.isArray(v) ? v.length === 0 : (v.features ?? []).length === 0);
+
 function cached(key, load) {
   if (!cache.has(key)) {
-    const p = load().catch((err) => {
-      cache.delete(key);
-      throw err;
-    });
+    const p = load();
     cache.set(key, p);
+    p.then(
+      (v) => isEmpty(v) && cache.get(key) === p && cache.delete(key),
+      () => cache.get(key) === p && cache.delete(key),
+    );
   }
   return cache.get(key);
 }
@@ -43,18 +49,43 @@ export function outlookDay(day, hazard) {
   );
 }
 
+/** Reports for a day; 'cat' merges all three kinds. */
 export function reportsDay(day, kind) {
-  const key = `r:${day}:${kind}`;
-  const p = cached(key, async () => (live ? asFC(await rpc('reports_day', { p_day: day, p_kind: kind })) : EMPTY));
-  // Don't keep empty days: the database may still be loading them.
-  p.then((fc) => fc.features.length || cache.delete(key));
-  return p;
+  if (kind === 'cat') {
+    return Promise.all(['torn', 'wind', 'hail'].map((k) => reportsDay(day, k))).then((fcs) => ({
+      type: 'FeatureCollection',
+      features: fcs.flatMap((fc) => fc.features),
+    }));
+  }
+  return cached(`r:${day}:${kind}`, async () =>
+    live ? asFC(await rpc('reports_day', { p_day: day, p_kind: kind })) : EMPTY,
+  );
 }
 
-// Not cached: one small call per hazard switch, and it picks up newly loaded data.
-export async function season(hazard, year = 2024) {
-  return live ? (await rpc('season', { p_hazard: hazard, p_year: year })) ?? [] : fakeSeason(hazard, year);
+/**
+ * One row per day for the whole archive:
+ * { day, max_dn, sig, reports, inside5, levels: [{dn, km2}] (nested, ascending), sig_km2 }.
+ * Falls back to `season` (2024 only, no areas) until the `timeline` RPC exists.
+ */
+export function timeline(hazard) {
+  return cached(`t:${hazard}`, async () => {
+    if (!live) return fakeSeason(hazard, 2024).map(withFakeLevels(hazard));
+    try {
+      return (await rpc('timeline', { p_hazard: hazard, p_from: RANGE.from, p_to: RANGE.to })) ?? [];
+    } catch (err) {
+      console.warn('timeline RPC unavailable, using season:', err.message);
+      const rows = (await rpc('season', { p_hazard: hazard, p_year: 2024 })) ?? [];
+      return rows.map(withFakeLevels(hazard));
+    }
+  });
 }
+
+// Placeholder areas so `season` rows can be drawn as stacks: each level
+// covers half the area of the one below it.
+const withFakeLevels = (hazard) => (r) => ({
+  ...r,
+  levels: r.levels ?? LEVELS[hazard].filter((l) => l <= r.max_dn).map((dn, i) => ({ dn, km2: 400000 / 2 ** i })),
+});
 
 // ---- sample fallback ------------------------------------------------------
 
@@ -79,19 +110,18 @@ async function sampleOutlook(day, hazard) {
 
 function fakeSeason(hazard, year) {
   // Deterministic pseudo-random series shaped like a severe season.
-  const seed = { torn: 1, wind: 2, hail: 3 }[hazard] ?? 0;
-  let s = 12345 + seed * 999;
-  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  let s = 12345 + hazard.length * 999;
+  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const levels = LEVELS[hazard];
   const out = [];
-  const start = Date.UTC(year, 0, 1);
-  const levels = hazard === 'torn' ? [0, 2, 2, 5, 5, 10, 15, 30] : [0, 5, 5, 15, 15, 30, 45];
   for (let i = 0; i < 366; i++) {
-    const day = new Date(start + i * 864e5).toISOString().slice(0, 10);
+    const day = new Date(Date.UTC(year, 0, 1) + i * 864e5).toISOString().slice(0, 10);
     const peak = Math.exp(-(((i - 140) / 55) ** 2));
     const r = rnd();
-    const reports = Math.round(r * r * (hazard === 'torn' ? 30 : 160) * (0.15 + peak));
-    const max_dn = reports ? levels[Math.min(levels.length - 1, Math.floor(rnd() * levels.length * (0.4 + peak)))] : 0;
-    out.push({ day, max_dn, sig: max_dn >= 15 && rnd() > 0.5, reports });
+    const reports = Math.round(r * r * 120 * (0.15 + peak));
+    const k = Math.floor(rnd() * levels.length * (0.3 + peak));
+    const max_dn = reports ? levels[Math.min(levels.length - 1, k)] : 0;
+    out.push({ day, max_dn, sig: max_dn >= 15 && rnd() > 0.5, reports, inside5: 0 });
   }
   return out;
 }
