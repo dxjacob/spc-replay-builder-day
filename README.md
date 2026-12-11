@@ -1,8 +1,14 @@
 # SPC Outlook Replay
 
-Replay every NOAA Storm Prediction Center Day 1 convective outlook (the 13Z issuance) since 2020, day by day, with that day's storm reports on top. Pick **Overall**, **Tornado**, **Wind** or **Hail**; the timeline shows how much area SPC put under each risk level every day, stacked like a radar-intensity strip.
+Replay every NOAA Storm Prediction Center severe weather outlook since 2020, day by day, with the tornado, hail and wind reports that followed.
 
-Live: http://spc-replay.wxstudio.com (built for Supabase Builder Day, Austin, Dec 2026)
+**Live: http://spc-replay.wxstudio.com**
+
+Every morning the Storm Prediction Center (SPC), part of the US National Weather Service, publishes a map of where severe thunderstorms (tornadoes, damaging wind, large hail) are likely that day. This site plays those maps back day by day with the storms that were actually reported on top, so you can see how each forecast turned out.
+
+Pick **Overall**, **Tornado**, **Wind** or **Hail**, then press play or click the timeline. The map is the morning (13Z) Day 1 outlook. The timeline under it stacks how much area SPC put under each risk level, with the more severe levels counting more, as one bar per day, week or month depending on how far you zoom out.
+
+Built for Supabase Builder Day, Austin, Dec 2026.
 
 ## How it works
 
