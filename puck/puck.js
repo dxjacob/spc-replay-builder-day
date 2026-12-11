@@ -6,8 +6,8 @@ import { outlookDay, reportsDay, timeline as loadTimeline, live } from '../src/a
 import { LEVELS, HAZARDS, dnLabel } from '../src/colors.js';
 import { Timeline } from './timeline.js';
 
-// With no #day/hazard in the link, open on spring 2025 (Overall), zoomed in
-// far enough to play hour by hour, and start playing.
+// Open zoomed in to about six weeks (far enough to play hour by hour) and
+// playing. With no #day/hazard in the link: spring 2025, Overall.
 const DEFAULT_DAY = '2025-03-12';
 const DEFAULT_HAZARD = 'cat';
 const DEFAULT_WINDOW = ['2025-03-04', '2025-04-15'];
@@ -27,8 +27,7 @@ const root = document.documentElement;
 const mq = matchMedia('(prefers-color-scheme: dark)');
 const state = { day: DEFAULT_DAY, hazard: DEFAULT_HAZARD, playing: false, theme: 'auto', t: null, frac: 1 };
 try { state.theme = localStorage.getItem('spc-theme') || 'auto'; } catch {}
-const fromLink = /^#\d{4}-\d{2}-\d{2}/.test(location.hash);
-let opening = !fromLink;
+let opening = true;
 readHash();
 const isDark = () => root.dataset.mode === 'dark';
 
@@ -446,7 +445,8 @@ async function setHazard(h) {
     const i = tl.days.indexOf(state.day);
     if (opening) {
       opening = false;
-      const [a, b] = DEFAULT_WINDOW.map((d) => tl.days.indexOf(d));
+      let [a, b] = DEFAULT_WINDOW.map((d) => tl.days.indexOf(d));
+      if (i >= 0 && (i < a || i > b)) { const w = b - a; a = Math.max(0, i - 8); b = a + w; } // a linked day: the same span around it
       if (a >= 0 && b > a) tl.setWindow(a, b + 1);
       if (i >= 0) tl.setIndex(i);
       if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setPlaying(true);
@@ -597,6 +597,7 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('hashchange', () => {
   const { day: d, hazard } = state;
+  setPlaying(false); wholeDay();
   readHash();
   if (state.hazard !== hazard) setHazard(state.hazard);
   else if (state.day !== d) show();
