@@ -135,3 +135,13 @@ button:focus-visible { outline: 2px solid #5856d6; outline-offset: 2px; }
   .legend { display: none; }
   .tl-detail { height: 96px; }
 }
+
+/* Legend groups: the forecast swatches, then the report dots. */
+.legend strong { padding: 0 4px 0 6px; font-size: 12px; font-weight: 700; color: var(--secondary); }
+.legend .sep { width: 1px; height: 16px; margin: 0 6px; background: var(--rule); }
+.legend .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1.5px var(--dot-ring); }
+:root { --dot-ring: #fff; }
+:root[data-mode="dark"] { --dot-ring: rgba(0, 0, 0, 0.6); }
+
+/* Says what the map compares, above the date. */
+.kicker { margin: 0 0 6px; font-size: 15px; font-weight: 650; color: var(--secondary); text-shadow: 0 0 8px var(--page); }

@@ -311,11 +311,19 @@ function renderPanels() {
   const reps = day.reports.features, n = reps.length;
   const inside = reps.filter((f) => (hz === 'cat' ? +f.properties.cat >= 3 : +f.properties.p >= 5)).length;
   const lbl = (dn) => (hz === 'cat' ? CAT_NAME[dn] : dnLabel(dn, hz));
-  $('sub').innerHTML = `${max ? `<b>${lbl(max)}${hasSig ? ' sig' : ''}</b> highest` : 'No risk area'} · <b>${n.toLocaleString()}</b> ${NOUN[hz]}${n ? ` · <b>${Math.round((inside / n) * 100)}%</b> inside ${hz === 'cat' ? 'Marginal+' : '5%+'}` : ''}`;
+  const pct = n ? Math.round((inside / n) * 100) : 0;
+  $('sub').innerHTML = `${max ? `<b>${lbl(max)}${hasSig ? ' sig' : ''}</b> highest` : 'No risk area'} · <b>${n.toLocaleString()}</b> ${NOUN[hz]}${n ? ` · <b>${pct}%</b> inside ${hz === 'cat' ? 'Marginal+' : '5%+'}` : ''}`;
   const present = new Set(probs);
-  $('legend').innerHTML = LEVELS[hz].map((l) => `<span class="${present.has(l) ? 'on' : ''}"><i style="--c:${color(l, hz, m)}"></i>${hz === 'cat' ? dnLabel(l, hz) : `${l}%`}</span>`).join('')
-    + (hz === 'cat' ? '' : `<span class="${hasSig ? 'on' : ''}"><i class="hatch"></i>Sig</span>`);
+  const kinds = hz === 'cat' ? ['torn', 'wind', 'hail'] : [hz];
+  const has = new Set(reps.map((f) => f.properties.kind));
+  $('legend').innerHTML = '<strong>Forecast</strong>'
+    + LEVELS[hz].map((l) => `<span class="${present.has(l) ? 'on' : ''}"><i style="--c:${color(l, hz, m)}"></i>${hz === 'cat' ? dnLabel(l, hz) : `${l}%`}</span>`).join('')
+    + (hz === 'cat' ? '' : `<span class="${hasSig ? 'on' : ''}"><i class="hatch"></i>Sig</span>`)
+    + '<em class="sep"></em><strong>Reports</strong>'
+    + kinds.map((k) => `<span class="${has.has(k) ? 'on' : ''}"><b class="dot" style="--c:${REP[m][k]}"></b>${KIND[k]}</span>`).join('');
 }
+const KIND = { torn: 'Tornado', wind: 'Wind', hail: 'Hail' };
+
 
 function renderRange() {
   const [a, b] = tl.range?.() ?? [];
