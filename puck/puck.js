@@ -7,7 +7,12 @@ import { LEVELS, HAZARDS, dnLabel } from '../src/colors.js';
 import { Timeline } from './timeline.js';
 
 const DEFAULT_DAY = '2024-12-28';
-const STEP_MS = 400;
+// Playback speed by how zoomed in the detail strip is (px per day there).
+const INTRA_PX = 26; // from here up, playback runs through each day, 12Z to 12Z
+const SEC_PER_DAY = 1; // ...at this pace
+const MID_PX = 10; // between the two: MID_DAYS_PER_SEC
+const MID_DAYS_PER_SEC = 15;
+const FAST_PX_PER_SEC = 107; // zoomed out, the playhead crosses the strip at this screen speed
 const SW = 1000, SH = 620; // plane size, CSS px before scaling
 const TILT = 36; // degrees back
 const PERSPECTIVE = 1800;
@@ -16,7 +21,7 @@ const MAX_ZOOM = 3;
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
 const mq = matchMedia('(prefers-color-scheme: dark)');
-const state = { day: DEFAULT_DAY, hazard: 'torn', playing: false, theme: 'auto' };
+const state = { day: DEFAULT_DAY, hazard: 'torn', playing: false, theme: 'auto', t: null, frac: 1 };
 try { state.theme = localStorage.getItem('spc-theme') || 'auto'; } catch {}
 readHash();
 const isDark = () => root.dataset.mode === 'dark';
@@ -104,7 +109,7 @@ function hatch(g, m) {
 
 // ---- view: tilt, zoom, pan ---------------------------------------------------------
 
-const stage = $('stage'), plane = $('plane'), cv = $('map'), labelsEl = $('labels');
+const stage = $('stage'), plane = $('plane'), cv = $('map'), rcv = $('reports'), labelsEl = $('labels');
 const view = { W: 0, H: 0, fit: 1, zoom: 1, px: 0, py: 0, oy: 0 };
 const T = (TILT * Math.PI) / 180;
 
@@ -152,7 +157,7 @@ function resizeCanvas() {
   const dpr = devicePixelRatio || 1;
   const k = Math.min(4096 / SW, Math.max(1.5, view.fit * view.zoom * dpr * 1.1));
   const w = Math.round(SW * k), h = Math.round(SH * k);
-  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; paint(); }
+  if (cv.width !== w || cv.height !== h) { cv.width = rcv.width = w; cv.height = rcv.height = h; paint(); }
 }
 
 {
@@ -192,6 +197,11 @@ function resizeCanvas() {
 let day = { outlook: { features: [] }, reports: { features: [] } };
 
 function paint() {
+  paintBase();
+  paintReports();
+}
+
+function paintBase() {
   const m = root.dataset.mode, hz = state.hazard, g = cv.getContext('2d'), k = cv.width / SW;
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); g.setTransform(k, 0, 0, k, 0, 0);
   const p = d3.geoPath(proj, g);
@@ -235,15 +245,52 @@ function paint() {
   g.beginPath(); p(conus.outline); g.lineWidth = 0.9 / Math.sqrt(view.zoom);
   g.strokeStyle = m === 'dark' ? 'rgba(235,235,245,.2)' : 'rgba(60,60,67,.3)'; g.stroke();
 
-  // Reports: wind under hail under tornado; EF2+ larger.
-  const order = { wind: 0, hail: 1, torn: 2 };
-  const r0 = 2.9 / Math.sqrt(view.zoom);
+}
+
+// Reports on their own canvas, so the day can play out without repainting the
+// map. With state.frac < 1 only reports up to that point of the day show, and
+// the newest ones flash.
+const ORDER = { wind: 0, hail: 1, torn: 2 };
+// A whole day's reports arrive in time order over INTRO_SPREAD ms, each with a ring.
+const INTRO_SPREAD = 450, INTRO_RING = 520;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let intro = 0, introRaf = 0;
+function startIntro() {
+  cancelAnimationFrame(introRaf);
+  if (reduceMotion || state.frac < 1) { intro = 0; return; }
+  intro = performance.now();
+  const step = () => {
+    if (performance.now() - intro >= INTRO_SPREAD + INTRO_RING) { intro = 0; paintReports(); return; }
+    paintReports();
+    introRaf = requestAnimationFrame(step);
+  };
+  introRaf = requestAnimationFrame(step);
+}
+function ring(g, pt, r0, c, u) { // u: 0..1 through the ring's life
+  g.beginPath(); g.arc(pt[0], pt[1], r0 * (1.6 + u * 7), 0, 7);
+  g.globalAlpha = 1 - u; g.lineWidth = 1.4 / Math.sqrt(view.zoom); g.strokeStyle = c; g.stroke(); g.globalAlpha = 1;
+}
+function paintReports() {
+  const m = root.dataset.mode, g = rcv.getContext('2d'), k = rcv.width / SW;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, rcv.width, rcv.height); g.setTransform(k, 0, 0, k, 0, 0);
+  const r0 = 2.9 / Math.sqrt(view.zoom), now = state.frac * 1440, partial = state.frac < 1;
+  const clock = performance.now(), arriving = intro && !partial;
   screenReports = [];
-  for (const f of [...day.reports.features].sort((a, b) => order[a.properties.kind] - order[b.properties.kind])) {
-    const pt = proj(f.geometry.coordinates); if (!pt) continue;
-    const pr = f.properties, big = pr.kind === 'torn' && +pr.mag >= 2;
+  for (const f of day.sorted ?? []) {
+    const pr = f.properties;
+    if (partial && pr._m > now) continue;
+    const pt = f._pt; if (!pt) continue;
+    const big = pr.kind === 'torn' && +pr.mag >= 2, c = REP[m][pr.kind];
+    if (arriving) {
+      const age = clock - (intro + (Math.min(1440, Math.max(0, pr._m)) / 1440) * INTRO_SPREAD);
+      if (age < 0) continue;
+      if (age < INTRO_RING) ring(g, pt, r0, c, age / INTRO_RING);
+    }
+    const age = now - pr._m;
+    const life = (1440 * INTRO_RING) / 1000 / SEC_PER_DAY; // the ring's life in minutes of the day
+    if (partial && state.playing && age < life) ring(g, pt, r0, c, age / life);
     g.beginPath(); g.arc(pt[0], pt[1], big ? r0 * 1.5 : r0, 0, 7);
-    g.fillStyle = REP[m][pr.kind]; g.fill();
+    g.fillStyle = c; g.fill();
     g.lineWidth = 0.9 / Math.sqrt(view.zoom); g.strokeStyle = m === 'dark' ? 'rgba(0,0,0,.6)' : 'rgba(255,255,255,.95)'; g.stroke();
     screenReports.push({ pt, f });
   }
@@ -330,6 +377,7 @@ function renderRange() {
   if (!a) return;
   const f = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
   $('range').textContent = f(a) === f(b) ? f(a) : `${f(a)} – ${f(b)}`;
+  $('pace').textContent = pace() === 'intra' ? 'Plays hour by hour' : '';
 }
 
 function notice(msg) { $('notice').textContent = msg ?? ''; $('notice').hidden = !msg; }
@@ -351,8 +399,17 @@ async function show() {
   try {
     const [outlook, reports] = await fetchDay(d, hazard);
     if (my !== token) return;
-    day = { outlook, reports };
+    const t12 = Date.parse(`${d}T12:00:00Z`);
+    for (const f of reports.features) {
+      f.properties._m = f.properties.ts ? (Date.parse(f.properties.ts) - t12) / 60000 : 0;
+      f._pt ??= proj(f.geometry.coordinates);
+    }
+    const sorted = [...reports.features].sort((a, b) => ORDER[a.properties.kind] - ORDER[b.properties.kind] || a.properties._m - b.properties._m);
+    day = { outlook, reports, sorted };
+    if (state.frac >= 1 && !reduceMotion) intro = performance.now(); // hide the dots until the intro draws them
     paint();
+    startIntro();
+    updateClock();
     renderPanels();
     notice(null);
   } catch (err) {
@@ -400,23 +457,78 @@ function readHash() {
 
 // ---- playback -----------------------------------------------------------------------------
 
-let timer = null;
+// Time runs continuously: state.t is a position in days along the timeline
+// (day index + fraction), so the playhead glides at any zoom. Zoomed in far
+// enough, the fraction is the time of day and reports appear as they happened.
+const pace = () => (tl.pxPerDay() >= INTRA_PX ? 'intra' : tl.pxPerDay() >= MID_PX ? 'mid' : 'fast');
+const loaded = new Set();
+function ready(d) {
+  const key = `${d}/${state.hazard}`;
+  if (loaded.has(key)) return true;
+  fetchDay(d, state.hazard).then(() => loaded.add(key), () => {});
+  return false;
+}
+let raf = 0, last = 0, inflight = false;
 function setPlaying(on) {
   state.playing = on;
   $('play').classList.toggle('on', on);
   $('play').setAttribute('aria-label', on ? 'Pause' : 'Play');
-  clearTimeout(timer);
-  if (on) tick();
+  cancelAnimationFrame(raf);
+  if (on) {
+    const i = tl.days.indexOf(state.day);
+    if (i < 0) return setPlaying(false);
+    loaded.add(`${state.day}/${state.hazard}`);
+    const resume = state.t != null && Math.floor(state.t) === i && state.frac < 1;
+    if (!resume) state.t = i + (pace() === 'intra' ? 0 : 0.5);
+    last = performance.now();
+    raf = requestAnimationFrame(frame);
+  } else {
+    paintReports();
+  }
 }
-async function tick() {
+function frame(now) {
   if (!state.playing) return;
-  const started = performance.now();
-  const next = addDays(state.day, 1);
-  if (tl.days.length && next > tl.days.at(-1)) return setPlaying(false);
-  for (let k = 1; k <= 4; k++) fetchDay(addDays(state.day, k), state.hazard).catch(() => {});
-  await fetchDay(next, state.hazard).catch(() => {});
-  if (!state.playing) return;
-  timer = setTimeout(() => { if (state.playing) { go(next); tick(); } }, Math.max(0, STEP_MS - (performance.now() - started)));
+  const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); // a frame can be stamped before play was pressed
+  last = now;
+  const p = pace();
+  let t = state.t + dt * (p === 'intra' ? 1 / SEC_PER_DAY : p === 'mid' ? MID_DAYS_PER_SEC : Math.max(MID_DAYS_PER_SEC, FAST_PX_PER_SEC / tl.pxPerDay()));
+  // Loop inside the window on screen: past its end, start again at its start.
+  if (t >= tl.b || t >= tl.days.length) t = tl.a;
+  let i = Math.floor(t);
+  if (tl.days[i] !== state.day && p !== 'intra') {
+    // Too fast to load every day: the map follows the playhead one load at a time.
+    if (!inflight) { inflight = true; state.day = tl.days[i]; show().finally(() => (inflight = false)); }
+    if (p === 'mid') for (let k = 1; k <= 6 && tl.days[i + k]; k++) ready(tl.days[i + k]);
+  } else if (tl.days[i] !== state.day) {
+    if (ready(tl.days[i])) { state.day = tl.days[i]; show(); }
+    else { t = state.t; i = Math.floor(t); } // hold until the next day loads
+    for (let k = 1; k <= 4 && tl.days[i + k]; k++) ready(tl.days[i + k]);
+    ready(tl.days[tl.a]); // the loop comes back here
+  }
+  const was = state.frac;
+  state.t = t;
+  state.frac = p === 'intra' ? t - i : 1;
+  tl.setTime(t);
+  if (state.frac < 1 || was < 1) { paintReports(); updateClock(); }
+  raf = requestAnimationFrame(frame);
+}
+/** Back to whole days: a pick or a key shows the full day. */
+function wholeDay() {
+  state.t = null;
+  state.frac = 1;
+  tl.setTime(null);
+  paintReports();
+  updateClock();
+}
+function updateClock() {
+  const c = $('clock');
+  if (state.frac >= 1) { c.hidden = true; return; }
+  const at = new Date(Date.parse(`${state.day}T12:00:00Z`) + state.frac * 864e5);
+  const tz = { timeZone: 'America/Chicago' };
+  c.firstElementChild.textContent = at.toLocaleTimeString('en-US', { ...tz, hour: 'numeric', minute: '2-digit' });
+  const shown = screenReports.length, n = day.reports.features.length;
+  c.lastElementChild.textContent = `${at.toLocaleTimeString('en-US', { ...tz, timeZoneName: 'short' }).split(' ').pop()} · ${shown} of ${n} reports so far`;
+  c.hidden = false;
 }
 
 // ---- theme ------------------------------------------------------------------------------------
@@ -447,7 +559,7 @@ mq.addEventListener('change', () => state.theme === 'auto' && applyTheme());
 const tlTip = $('tl-tip');
 const tl = new Timeline($('timeline'), {
   color: (dn, hz) => color(dn, hz),
-  onPick: (i) => { if (state.playing) setPlaying(false); go(tl.days[i]); },
+  onPick: (i) => { if (state.playing) setPlaying(false); wholeDay(); go(tl.days[i]); },
   onHover: (i, e) => {
     if (i == null) return (tlTip.hidden = true);
     const { title, body, note } = tl.describe(i);
@@ -464,7 +576,7 @@ $('play').addEventListener('click', () => setPlaying(!state.playing));
 window.addEventListener('keydown', (e) => {
   if (e.target.closest('input, textarea')) return;
   if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-    e.preventDefault(); setPlaying(false);
+    e.preventDefault(); setPlaying(false); wholeDay();
     go(addDays(state.day, (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 7 : 1)));
   } else if (e.key === ' ') { e.preventDefault(); setPlaying(!state.playing); }
   else if (e.key.length === 1 && 'twho'.includes(e.key)) setHazard({ t: 'torn', w: 'wind', h: 'hail', o: 'cat' }[e.key]);

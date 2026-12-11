@@ -12,11 +12,11 @@
 <div class="shell">
   <div class="view" id="view">
     <div class="stage" id="stage" aria-label="Map of the day's outlook and storm reports. Scroll or pinch to zoom, drag to pan.">
-      <div class="plane" id="plane"><canvas id="map"></canvas></div>
+      <div class="plane" id="plane"><canvas id="map"></canvas><canvas id="reports"></canvas></div>
     </div>
     <div class="labels" id="labels" aria-hidden="true"></div>
     <header class="title">
-      <p class="kicker">Forecast vs. what happened</p>
+      <p class="kicker glass"><svg class="bars" width="15" height="12" viewBox="0 0 15 12" aria-hidden="true"><rect x="0" y="7" width="4" height="5" fill="#53b464"/><rect x="0" y="4" width="4" height="3" fill="#b27b4a"/><rect x="5.5" y="8" width="4" height="4" fill="#53b464"/><rect x="5.5" y="5" width="4" height="3" fill="#b27b4a"/><rect x="5.5" y="2.5" width="4" height="2.5" fill="#f4cc3c"/><rect x="5.5" y="0" width="4" height="2.5" fill="#ee5452"/><rect x="11" y="8" width="4" height="4" fill="#53b464"/><rect x="11" y="5.5" width="4" height="2.5" fill="#b27b4a"/><rect x="11" y="3.5" width="4" height="2" fill="#f4cc3c"/></svg>Forecast <span>vs.</span> <i class="dot"></i>What happened</p>
       <h1><span id="date">&nbsp;</span> <span class="year" id="year"></span></h1>
       <p class="sub" id="sub">&nbsp;</p>
     </header>
@@ -34,6 +34,7 @@
       <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
       <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
     </div>
+    <div class="clock" id="clock" hidden><strong></strong><span></span></div>
     <div class="tip" id="map-tip" hidden></div>
     <p class="notice glass" id="notice" hidden></p>
   </div>
@@ -44,6 +45,7 @@
         <svg class="i-pause" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z" fill="currentColor"/></svg>
       </button>
       <b id="range"></b>
+      <span class="pace" id="pace"></span>
     </div>
     <div class="timeline" id="timeline"><div class="tip" id="tl-tip" hidden></div></div>
   </div>

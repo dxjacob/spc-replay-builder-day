@@ -29,6 +29,7 @@ export class Timeline {
     this.a = 0;
     this.b = 0;
     this.hover = null;
+    this.t = null; // playhead position in days (index + fraction) while playing
     this.setTheme(false);
 
     this.overview = Object.assign(document.createElement('canvas'), { className: 'tl-overview' });
@@ -149,6 +150,31 @@ export class Timeline {
       this.b = this.a + w;
     }
     this.draw();
+  }
+
+  /** Move the playhead to t (days, fractional), or null for the centre of the current day. */
+  setTime(t) {
+    this.t = t;
+    if (t != null) {
+      const i = Math.min(this.days.length - 1, Math.floor(t));
+      this.index = i;
+      const w = this.b - this.a;
+      if (t < this.a || t >= this.b) {
+        this.a = Math.max(0, Math.min(this.days.length - w, i - Math.round(w * 0.1)));
+        this.b = this.a + w;
+      }
+    }
+    this.draw();
+  }
+
+  /** Pixels per day in the detail strip: how zoomed in it is. */
+  pxPerDay() {
+    return this.detail.clientWidth / Math.max(1, this.b - this.a);
+  }
+
+  /** Where the playhead sits, in days. */
+  get head() {
+    return this.t != null && Math.floor(this.t) === this.index ? this.t : this.index + 0.5;
   }
 
   setWindow(a, b) {
@@ -301,8 +327,9 @@ export class Timeline {
     g.fillStyle = this.rgba(this.dark ? 0.18 : 0.14);
     g.fillRect(0, base, w, 1);
 
-    if (this.index >= this.a && this.index < this.b) {
-      const mx = Math.round((this.index - this.a + 0.5) * step);
+    const head = this.head;
+    if (head >= this.a && head < this.b) {
+      const mx = (head - this.a) * step;
       g.fillStyle = this.rgba(1);
       g.fillRect(mx - 0.75, 4, 1.5, base - 4);
       g.beginPath();
@@ -408,7 +435,7 @@ export class Timeline {
       g.fill();
     }
     g.fillStyle = this.rgba(0.9);
-    g.fillRect(Math.round(this.index * step), 3, 1, h - 6);
+    g.fillRect(this.head * step - 0.5, 3, 1, h - 6);
   }
 
   describe(i) {

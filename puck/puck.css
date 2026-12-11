@@ -143,5 +143,19 @@ button:focus-visible { outline: 2px solid #5856d6; outline-offset: 2px; }
 :root { --dot-ring: #fff; }
 :root[data-mode="dark"] { --dot-ring: rgba(0, 0, 0, 0.6); }
 
-/* Says what the map compares, above the date. */
-.kicker { margin: 0 0 6px; font-size: 15px; font-weight: 650; color: var(--secondary); text-shadow: 0 0 8px var(--page); }
+/* Says what the map compares, above the date: a stacked bar (the forecast) vs. a report dot. */
+.kicker {
+  display: inline-flex; align-items: center; gap: 6px; margin: 0 0 10px; padding: 6px 12px 6px 10px; border-radius: 999px;
+  font-size: 13px; font-weight: 700; color: var(--text);
+}
+.kicker .bars { display: block; }
+.kicker span { color: var(--secondary); margin: 0 1px; }
+.kicker .dot { width: 9px; height: 9px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 0 1.5px var(--dot-ring); }
+
+/* The clock while a day plays hour by hour. */
+.clock { position: absolute; left: var(--gutter); bottom: 58px; z-index: 2; pointer-events: none; }
+.clock strong { display: block; font-size: clamp(30px, 4vw, 48px); line-height: 1; letter-spacing: -0.03em; font-weight: 700; text-shadow: 0 0 14px var(--page), 0 0 4px var(--page); }
+.clock span { display: block; margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--secondary); text-shadow: 0 0 8px var(--page); }
+.band-head .pace { margin-left: 0; color: var(--secondary); font-weight: 600; }
+.plane canvas { position: absolute; inset: 0; }
+#reports { filter: none; }
